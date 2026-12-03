@@ -379,6 +379,18 @@ class UserAttributeServiceTest {
     }
 
     @Test
+    @DisplayName("a string value with control characters is rejected")
+    void controlCharactersAreRejected() {
+        when(userDAO.existsById("u-1")).thenReturn(true);
+        when(defDAO.findAll()).thenReturn(List.of(defPO("a-1", "org", UserAttributeType.STRING)));
+
+        assertThatThrownBy(() -> service.setUserAttributes("u-1", Map.of("org", "a" + (char) 0 + "b")))
+                .isInstanceOf(DatiException.class)
+                .extracting(e -> ((DatiException) e).getCode())
+                .isEqualTo(ErrorCode.ATTRIBUTE_INVALID);
+    }
+
+    @Test
     @DisplayName("setting values for an unknown user is rejected")
     void unknownUserIsRejected() {
         when(userDAO.existsById("missing")).thenReturn(false);
@@ -406,6 +418,22 @@ class UserAttributeServiceTest {
         assertThat(states.get(1).definition().getKey()).isEqualTo("org");
         assertThat(states.get(1).isSet()).isTrue();
         assertThat(states.get(1).valueText()).isEqualTo("acme");
+    }
+
+    @Test
+    @DisplayName("internal attribute resolution does not require an administrator")
+    void resolveUserAttributesDoesNotRequireAdmin() {
+        when(defDAO.findAllByOrderByAttributeKeyAsc()).thenReturn(List.of(
+                defPO("a-1", "org", UserAttributeType.STRING)));
+        when(valueDAO.findByUserId("u-1")).thenReturn(List.of(valuePO("u-1", "a-1", "acme")));
+
+        List<UserAttributeState> states = service.resolveUserAttributes("u-1");
+
+        assertThat(states).singleElement().satisfies(state -> {
+            assertThat(state.definition().getKey()).isEqualTo("org");
+            assertThat(state.valueText()).isEqualTo("acme");
+        });
+        verifyNoInteractions(permissionService);
     }
 
     @Test

@@ -414,7 +414,7 @@ status = 'published' AND created_at >= _date
 5. 目标表存在且已导入；Schema 从 `table_info` 解析。
 6. 谓词长度 ≤ 4000。
 7. 纯常量策略（如 `1=1`）允许，但给出警告。
-8. 数据源方言必须是 MySQL / PostgreSQL（H2 仅测试）；其他方言（ClickHouse 等）禁止保存策略。
+8. 数据源方言必须是 MySQL、MariaDB、PostgreSQL（H2 仅测试）；Doris、ClickHouse 等其他方言禁止保存策略。
 
 警告（不阻断）：
 
@@ -482,10 +482,10 @@ V1 只做**渲染预览**，不查询数据源：
 |---|---|---|
 | `UserAttributeService` | `permission/domain/service` | 属性定义 CRUD、用户属性值读写、解析 |
 | `RowPolicyService` | `permission/domain/service` | 策略 CRUD、按表解析启用策略、引用维护、孤儿状态 |
-| `RowPolicyValidator` | `permission/domain/service` | 谓词解析与校验 |
-| `RowPolicyRenderer` | `permission/domain/service` | 将变量替换为字面量，产出谓词 AST |
-| `RowPolicyEnforcer` | `permission/domain/service` | 执行入口：判定读/写、管理员绕过、调用改写器 |
-| `RowFilterRewriter` | `db/rewrite` | 纯 SQL AST 改写：把受保护表替换为过滤后的派生表 |
+| `PolicyPredicateEngine` | `permission/domain/service` | 谓词校验/渲染 SPI；接口不暴露解析器类型 |
+| `JsqlParserPolicyPredicateEngine` | `db/rewrite/jsqlparser` | 基于 JSqlParser 的谓词校验、渲染实现 |
+| `RowPolicyEnforcer` | `mcp/domain/service` | 执行入口：判定读/写、管理员绕过、调用改写器 |
+| `SqlRewriteEngine` / `JsqlParserRewriteEngine` | `db/rewrite` | 纯 SQL AST 改写：把受保护表替换为过滤后的派生表 |
 | `PrincipalContext` | `permission/domain/model` | `userId`、`name`、`displayName`、属性 map、是否管理员 |
 
 调用链：
@@ -682,7 +682,7 @@ WHERE o.status = 'paid'
 - 表引用的 Schema 无法解析（默认 Schema 为空且 SQL 未显式指定）。
 - 策略谓词无法解析 / 渲染。
 - 策略引用的属性定义不存在（脏数据）。
-- 方言不支持（V1 仅保证 MySQL / PostgreSQL；ClickHouse 等其他方言 fail closed）。
+- 方言不支持（V1 仅保证 MySQL、MariaDB、PostgreSQL；Doris、ClickHouse 等其他方言 fail closed）。
 - 带 `schema.table.column` 形式列引用的受保护表。
 - 非 SELECT 语句引用受保护表且无法确定其表引用。
 - `SELECT INTO` / 数据修改 CTE 等被判定为写操作的 SELECT。
@@ -709,26 +709,36 @@ WHERE o.status = 'paid'
 | 无默认 Schema 的数据源 | 无法解析表引用 → fail closed |
 | ClickHouse 等其他方言 | fail closed |
 
-### 7.10 改写引擎 SPI
+### 7.10 引擎 SPI
 
-`db/rewrite` 是唯一接触 SQL 解析器的位置，接口不暴露第三方 AST 类型：
+`db/rewrite` 是唯一接触 SQL 解析器的位置，接口不暴露第三方 AST 类型。谓词校验/渲染与 SQL 改写拆成两个 SPI：
 
 ```java
+public interface PolicyPredicateEngine {
+
+    Validation validate(String predicateSql, Map<String, String> columnTypes,
+                        Map<String, UserAttributeType> attributeTypes);
+
+    String render(String predicateSql, Map<String, UserAttributeState> attributes,
+                  Map<String, Object> systemVariables, DbType dbType);
+
+    record Validation(Set<String> attributeKeys, List<String> warnings,
+                      boolean formRepresentable) {}
+}
+
 public interface SqlRewriteEngine {
 
-    /** Parses a policy predicate into an engine-neutral model. */
-    PredicateModel parsePredicate(String predicateSql, List<String> tableColumns);
+    RewriteResult rewrite(String sql, String defaultSchema,
+                          Map<TableKey, String> filtersByTable);
 
-    /** Wraps every protected table reference into a filtered derived table. */
-    RewriteResult rewrite(String sql, String defaultSchema, Map<TableKey, String> filtersByTable);
-
-    /** Verifies the rewritten SQL satisfies the invariants above. */
     void assertRewritten(String rewrittenSql, String defaultSchema,
                          Set<TableKey> protectedTables, int bindingCount);
 }
 ```
 
-- `TableKey(schema, name)` 与 `PredicateModel` 为项目自有类型；数据源在一次改写内固定，不属于引擎输入。
+- `PolicyPredicateEngine` 接口在 `permission`，实现 `JsqlParserPolicyPredicateEngine` 在 `db/rewrite/jsqlparser`；`permission` 不依赖 JSqlParser。
+- `SqlRewriteEngine` 只负责把受保护表替换为过滤后的派生表，不负责谓词语义。
+- `TableKey(schema, name)` 为项目自有类型；数据源在一次改写内固定，不属于引擎输入。
 - 无受保护表时返回 `applied=false`，调用方使用原始 SQL，避免无谓的重新序列化。
 - `RewriteResult` 携带 `applied` 标记与改写后的 SQL。
 - 失败按原因分类：`PARSE_ERROR` / `UNSUPPORTED_NODE` / `AMBIGUOUS_REF` / `RESIDUAL_PROTECTED_TABLE` / `DIALECT_UNSUPPORTED`，记录 WARN 与计数，作为后续是否更换引擎的依据。
@@ -828,25 +838,22 @@ public interface SqlRewriteEngine {
 | DELETE | `/v1/data-sources/{dsId}/row-policies/{policyId}` | DS EDIT | 删除（校验策略属于该数据源） |
 | POST | `/v1/data-sources/{dsId}/row-policies/preview` | DS EDIT | 渲染预览，不查数据 |
 
-列表响应：
+列表响应（V1 直接返回数组）：
 
 ```json
-{
-  "data": [
-    {
-      "id": "p1",
-      "schema": "sales",
-      "table": "orders",
-      "table_id": "t1",
-      "status": "NORMAL",
-      "enabled": true,
-      "predicate": "tenant_id = _attr.org",
-      "referenced_attributes": ["org"],
-      "updated_at": "2026-10-01T10:00:00Z"
-    }
-  ],
-  "total": 1
-}
+[
+  {
+    "id": "p1",
+    "schema": "sales",
+    "table": "orders",
+    "table_id": "t1",
+    "status": "NORMAL",
+    "enabled": true,
+    "predicate": "tenant_id = _attr.org",
+    "referenced_attributes": ["org"],
+    "updated_at": "2026-10-01T10:00:00Z"
+  }
+]
 ```
 
 `status`：`NORMAL` / `UNMANAGED`。
@@ -860,6 +867,15 @@ Upsert 请求：
   "predicate": "tenant_id = _attr.org",
   "enabled": true,
   "description": "按组织隔离"
+}
+```
+
+Upsert 响应：
+
+```json
+{
+  "id": "p1",
+  "warnings": ["attribute 'org' is STRING but column 'tenant_id' is BIGINT"]
 }
 ```
 
@@ -885,10 +901,10 @@ Upsert 请求：
 
 ```json
 {
-  "valid": true,
   "rendered_predicate": "tenant_id = 'acme'",
+  "form_representable": true,
   "attributes": [
-    { "key": "org", "type": "STRING", "value": "acme", "set": true }
+    { "key": "org", "display_name": "组织", "type": "STRING", "value": "acme", "set": true }
   ],
   "warnings": []
 }
@@ -968,6 +984,7 @@ attribute.*
 | `PM_ROW_POLICY_INVALID` | 400 | 谓词非法 / 未知列 / 未知属性 / 禁用语法 |
 | `PM_ROW_POLICY_TABLE_INVALID` | 400 | 目标不是已导入表 |
 | `PM_ROW_POLICY_NOT_FOUND` | 404 | 策略不存在 |
+| `PM_ROW_POLICY_UNSUPPORTED_DIALECT` | 400 | 数据源方言不支持行策略 |
 
 PUT 属性定义只接受 `display_name` / `description`，key 与 type 不可提交，因此不引入“不可变”错误码。
 
@@ -982,11 +999,11 @@ PUT 属性定义只接受 `display_name` / `description`，key 与 type 不可�
 
 ### 12.1 单元测试
 
-- `RowPolicyValidatorTest`：合法/非法谓词、变量白名单、列校验、禁用语法。
-- `RowPolicyRendererTest`：字符串/数字/布尔/NULL 渲染，引号转义，缺失属性。
-- `RowFilterRewriterTest`：单表、别名、JOIN、LEFT JOIN、子查询、CTE、UNION、自连接、多语句、schema 限定、引号标识符。
+- `JsqlParserPolicyPredicateEngineTest`：合法/非法谓词、变量白名单、列校验、禁用语法、字符串/数字/布尔/NULL 渲染、方言语义转义、`form_representable`。
+- `JsqlParserRewriteEngineTest`：单表、别名、JOIN、LEFT JOIN、子查询、CTE、UNION、自连接、多语句、schema 限定、引号标识符。
 - `RowPolicyServiceTest`：CRUD、upsert、引用维护、未纳管状态、数据源级联删除。
-- `UserAttributeServiceTest`：类型解析、空值清除、key/type 不可变、删除被引用阻断。
+- `RowPolicyRepositoryTest`：唯一约束、大小写不敏感查找、级联删除。
+- `UserAttributeServiceTest`：类型解析、空值清除、控制字符拒绝、key/type 不可变、删除被引用阻断。
 
 ### 12.2 集成测试（H2）
 

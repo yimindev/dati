@@ -97,7 +97,8 @@ public enum ErrorCode {
     ROW_POLICY_TABLE_INVALID("PM008", 400, "Row policy target is not an imported table: {0}"),
     ROW_POLICY_NOT_FOUND("PM009", 404, "Row policy not found: {0}"),
     ATTRIBUTE_NOT_FOUND("PM010", 404, "Attribute not found: {0}"),
-    ATTRIBUTE_USER_NOT_FOUND("PM011", 404, "User not found: {0}");
+    ATTRIBUTE_USER_NOT_FOUND("PM011", 404, "User not found: {0}"),
+    ROW_POLICY_UNSUPPORTED_DIALECT("PM012", 400, "Row policies are not supported for data source type: {0}");
 
     private final String code;
     private final int status;

@@ -21,6 +21,7 @@ import com.dati.db.Table;
 import com.dati.permission.domain.model.Permission;
 import com.dati.permission.domain.model.ResourceType;
 import com.dati.permission.domain.service.PermissionService;
+import com.dati.permission.domain.service.RowPolicyService;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -44,16 +45,19 @@ public class DataSourceService {
     private final PermissionService permissionService;
     private final UserGroupService userGroupService;
     private final TableService tableService;
+    private final RowPolicyService rowPolicyService;
 
     public DataSourceService(DataSourceDAO dataSourceDAO, TableInfoDAO tableInfoDAO,
                              JdbcMetaService jdbcMetaService, PermissionService permissionService,
-                             UserGroupService userGroupService, TableService tableService) {
+                             UserGroupService userGroupService, TableService tableService,
+                             RowPolicyService rowPolicyService) {
         this.dataSourceDAO = dataSourceDAO;
         this.tableInfoDAO = tableInfoDAO;
         this.jdbcMetaService = jdbcMetaService;
         this.permissionService = permissionService;
         this.userGroupService = userGroupService;
         this.tableService = tableService;
+        this.rowPolicyService = rowPolicyService;
     }
 
     /**
@@ -211,6 +215,7 @@ public class DataSourceService {
 
         dataSourceDAO.deleteById(id);
         permissionService.onResourceDeleted(ResourceType.DATA_SOURCE, id);
+        rowPolicyService.onDataSourceDeleted(id);
     }
 
     public Map<String, String> getDataSourceNameMap(Collection<String> ids) {

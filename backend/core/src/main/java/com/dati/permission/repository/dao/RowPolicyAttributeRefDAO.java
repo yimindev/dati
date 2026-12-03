@@ -4,6 +4,7 @@ import com.dati.permission.repository.po.RowPolicyAttributeRefPO;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface RowPolicyAttributeRefDAO extends JpaRepository<RowPolicyAttributeRefPO, String> {
@@ -14,7 +15,11 @@ public interface RowPolicyAttributeRefDAO extends JpaRepository<RowPolicyAttribu
 
     List<RowPolicyAttributeRefPO> findByPolicyId(String policyId);
 
+    List<RowPolicyAttributeRefPO> findByPolicyIdIn(Collection<String> policyIds);
+
     void deleteByPolicyId(String policyId);
+
+    void deleteByPolicyIdIn(Collection<String> policyIds);
 
     void deleteByAttributeId(String attributeId);
 

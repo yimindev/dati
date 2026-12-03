@@ -18,6 +18,7 @@ import com.dati.permission.domain.model.Permission;
 import com.dati.permission.domain.model.PrincipalType;
 import com.dati.permission.domain.model.ResourceType;
 import com.dati.permission.domain.service.PermissionService;
+import com.dati.permission.domain.service.RowPolicyService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -70,6 +71,9 @@ class DataSourceServiceTest {
 
     @Mock
     private UserGroupService userGroupService;
+
+    @Mock
+    private RowPolicyService rowPolicyService;
 
     @InjectMocks
     private DataSourceService dataSourceService;
@@ -247,6 +251,7 @@ class DataSourceServiceTest {
             verify(dataSourceDAO).deleteById(TestFixtures.TEST_DATASOURCE_ID);
             verify(permissionService).onResourceDeleted(
                     ResourceType.DATA_SOURCE, TestFixtures.TEST_DATASOURCE_ID);
+            verify(rowPolicyService).onDataSourceDeleted(TestFixtures.TEST_DATASOURCE_ID);
             mockedHikari.verify(() -> HikariPoolManager.close(any(JdbcConnector.class)));
         }
     }

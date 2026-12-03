@@ -10,6 +10,8 @@ public interface RowPolicyDAO extends JpaRepository<RowPolicyPO, String> {
 
     List<RowPolicyPO> findByDataSourceIdOrderBySchemaNameAscTableNameAsc(String dataSourceId);
 
+    List<RowPolicyPO> findByDataSourceId(String dataSourceId);
+
     List<RowPolicyPO> findByDataSourceIdAndEnabledTrue(String dataSourceId);
 
     Optional<RowPolicyPO> findByDataSourceIdAndId(String dataSourceId, String id);

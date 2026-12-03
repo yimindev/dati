@@ -138,6 +138,12 @@ public class UserAttributeService {
     public List<UserAttributeState> listUserAttributes(String userId) {
         permissionService.requireAdmin();
         requireUser(userId);
+        return resolveUserAttributes(userId);
+    }
+
+    /** Resolves a user's attributes without an admin check; used by row-policy preview and enforcement. */
+    @Transactional(readOnly = true)
+    public List<UserAttributeState> resolveUserAttributes(String userId) {
         Map<String, String> valueByAttributeId = valueDAO.findByUserId(userId).stream()
                 .filter(value -> value.getValueText() != null)
                 .collect(Collectors.toMap(UserAttributeValuePO::getAttributeId,
@@ -283,6 +289,9 @@ public class UserAttributeService {
         }
         if (trimmed.length() > VALUE_MAX_LENGTH) {
             throw invalid("value of attribute '" + key + "' exceeds " + VALUE_MAX_LENGTH + " characters");
+        }
+        if (type == UserAttributeType.STRING && trimmed.chars().anyMatch(Character::isISOControl)) {
+            throw invalid("value of attribute '" + key + "' contains control characters");
         }
         return switch (type) {
             case STRING -> trimmed;
