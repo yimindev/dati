@@ -198,5 +198,6 @@ auth:
 ## 参考
 
 - 认证架构：[authentication.md](authentication.md)
+- 行级权限：[row-permission.md](row-permission.md)
 - 后端代码位置：`backend/src/main/java/com/dati/permission/`、`backend/src/main/java/com/dati/auth/domain/service/UserGroupService.java`
 - E2E 用例：`e2e-tests/test-cases/permission.md`

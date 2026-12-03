@@ -268,7 +268,7 @@ class SqlAnalyzerTest {
 
         assertEquals(2, result.statements().size());
 
-        SqlAnalysisResult.StatementAnalysis create = result.statements().get(0);
+        SqlAnalysisResult.StatementAnalysis create = result.statements().getFirst();
         assertEquals(SqlOperationType.DDL, create.type());
         assertEquals(Set.of(TableRef.of("tmp")), create.createdTables());
         assertEquals(Set.of(), create.referencedTables());
@@ -401,6 +401,21 @@ class SqlAnalyzerTest {
         SqlAnalysisResult result = SqlAnalyzer.analyze("SELECT * FROM WHERE id=?");
         assertEquals(SqlOperationType.OTHER, result.type());
         assertEquals(List.of(), result.statementTypes());
+        assertEquals(Set.of(), result.referencedTables());
+    }
+
+    @Test
+    void shouldReturnOtherForLexicalError() {
+        SqlAnalysisResult result = SqlAnalyzer.analyze("SELECT 'unclosed");
+        assertEquals(SqlOperationType.OTHER, result.type());
+        assertEquals(Set.of(), result.referencedTables());
+    }
+
+    @Test
+    void shouldReturnOtherForDataModifyingCte() {
+        SqlAnalysisResult result = SqlAnalyzer.analyze(
+                "WITH d AS (DELETE FROM orders RETURNING *) SELECT * FROM d");
+        assertEquals(SqlOperationType.OTHER, result.type());
         assertEquals(Set.of(), result.referencedTables());
     }
 

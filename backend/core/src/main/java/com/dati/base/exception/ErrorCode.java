@@ -89,7 +89,15 @@ public enum ErrorCode {
 
     PERMISSION_DENIED("PM001", 403, "No permission to access this resource"),
     ACL_SELF_GRANT("PM002", 400, "Cannot grant permissions to yourself"),
-    ACL_OWNER_GRANT("PM003", 400, "The resource owner already has full access");
+    ACL_OWNER_GRANT("PM003", 400, "The resource owner already has full access"),
+    ATTRIBUTE_INVALID("PM004", 400, "Invalid attribute: {0}"),
+    ATTRIBUTE_DUPLICATE("PM005", 409, "Attribute key already exists: {0}"),
+    ATTRIBUTE_IN_USE("PM006", 409, "Attribute is referenced by {0} row policies"),
+    ROW_POLICY_INVALID("PM007", 400, "Invalid row policy predicate: {0}"),
+    ROW_POLICY_TABLE_INVALID("PM008", 400, "Row policy target is not an imported table: {0}"),
+    ROW_POLICY_NOT_FOUND("PM009", 404, "Row policy not found: {0}"),
+    ATTRIBUTE_NOT_FOUND("PM010", 404, "Attribute not found: {0}"),
+    ATTRIBUTE_USER_NOT_FOUND("PM011", 404, "User not found: {0}");
 
     private final String code;
     private final int status;

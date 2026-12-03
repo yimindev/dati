@@ -54,6 +54,14 @@ public class PermissionService {
         return adminUsers.contains(userName);
     }
 
+    /** Requires the current user to be a global administrator. */
+    public void requireAdmin() {
+        User user = RequestContext.getUser();
+        if (user == null || !isAdmin(user.getName())) {
+            throw new DatiException(ErrorCode.PERMISSION_DENIED);
+        }
+    }
+
     /**
      * 判定顺序：全局管理员（用户名）→ 资源创建者 owner（用户 UUID，与 createdBy 对齐）→ PermissionChecker（ACL 主体为用户 UUID）。
      * ownerId 为 null 时跳过 owner 判定（调用方未加载资源）。
