@@ -109,6 +109,33 @@ class RowPolicyServiceTest {
     }
 
     @Test
+    @DisplayName("runtime lookup returns only enabled policies without a permission check")
+    void findEnabledReturnsOnlyEnabledPolicies() {
+        when(policyDAO.findByDataSourceIdAndEnabledTrue("ds-1"))
+                .thenReturn(List.of(policy("p1", "sales", "orders", "1 = 1", true)));
+
+        assertThat(service.findEnabled("ds-1")).hasSize(1);
+        verifyNoInteractions(permissionService);
+    }
+
+    @Test
+    @DisplayName("metadata lookup reports only enabled policies")
+    void hasEnabledPolicyChecksThePolicyFlag() {
+        when(policyDAO.findFirstByDataSourceIdAndSchemaNameIgnoreCaseAndTableNameIgnoreCase(
+                "ds-1", "sales", "orders"))
+                .thenReturn(Optional.of(policy("p1", "sales", "orders", "1 = 1", true)));
+        assertThat(service.hasEnabledPolicy("ds-1", "sales", "orders")).isTrue();
+
+        when(policyDAO.findFirstByDataSourceIdAndSchemaNameIgnoreCaseAndTableNameIgnoreCase(
+                "ds-1", "sales", "disabled"))
+                .thenReturn(Optional.of(policy("p2", "sales", "disabled", "1 = 1", false)));
+        assertThat(service.hasEnabledPolicy("ds-1", "sales", "disabled")).isFalse();
+
+        assertThat(service.hasEnabledPolicy("ds-1", null, "orders")).isFalse();
+        verifyNoInteractions(permissionService);
+    }
+
+    @Test
     @DisplayName("list requires VIEW permission")
     void listRequiresView() {
         doThrow(new DatiException(ErrorCode.PERMISSION_DENIED))

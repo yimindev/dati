@@ -84,6 +84,26 @@ public class RowPolicyService {
         this.predicateEngine = predicateEngine;
     }
 
+    /** Enabled policies for runtime enforcement; internal, no data-source ACL check. */
+    @Transactional(readOnly = true)
+    public List<RowPolicy> findEnabled(String dataSourceId) {
+        return policyDAO.findByDataSourceIdAndEnabledTrue(dataSourceId).stream()
+                .map(RowPolicyMapper::toModel)
+                .toList();
+    }
+
+    /** Whether the table currently has an enabled row policy; used by metadata sample hiding. */
+    @Transactional(readOnly = true)
+    public boolean hasEnabledPolicy(String dataSourceId, String schema, String tableName) {
+        if (dataSourceId == null || schema == null || tableName == null) {
+            return false;
+        }
+        return policyDAO.findFirstByDataSourceIdAndSchemaNameIgnoreCaseAndTableNameIgnoreCase(
+                        dataSourceId, schema, tableName)
+                .map(RowPolicyPO::isEnabled)
+                .orElse(false);
+    }
+
     @Transactional(readOnly = true)
     public List<RowPolicyView> list(String dataSourceId) {
         permissionService.requireDataSource(dataSourceId, Permission.VIEW);

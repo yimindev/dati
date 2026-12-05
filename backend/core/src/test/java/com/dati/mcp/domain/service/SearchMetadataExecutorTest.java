@@ -1,11 +1,14 @@
 package com.dati.mcp.domain.service;
 
+import com.dati.datasource.domain.model.ColumnDef;
+import com.dati.datasource.domain.service.TableMetadataService.TableMeta;
 import com.dati.mcp.domain.model.McpDataScopeType;
 import com.dati.mcp.domain.model.McpServiceDataScope;
 import com.dati.mcp.domain.model.McpToolType;
 import com.dati.mcp.domain.model.ToolConfig;
 import com.dati.mcp.domain.model.param.SearchMetadataArgs;
 import com.dati.mcp.server.pojo.SearchHit;
+import com.dati.permission.domain.service.RowPolicyService;
 import com.dati.semantic.domain.service.SemanticSearchService;
 import com.dati.semantic.domain.service.SemanticSearchService.SearchResult;
 import org.junit.jupiter.api.BeforeEach;
@@ -36,11 +39,14 @@ class SearchMetadataExecutorTest {
     @Mock
     private SemanticSearchService semanticSearchService;
 
+    @Mock
+    private RowPolicyService rowPolicyService;
+
     private SearchMetadataExecutor executor;
 
     @BeforeEach
     void setUp() {
-        executor = new SearchMetadataExecutor(dataScopeService, semanticSearchService);
+        executor = new SearchMetadataExecutor(dataScopeService, semanticSearchService, rowPolicyService);
     }
 
     private ToolExecutionContext ctx(SearchMetadataArgs args, List<McpServiceDataScope> scopes) {
@@ -62,6 +68,28 @@ class SearchMetadataExecutorTest {
 
         assertThat(hit.keywords()).containsExactly("orders");
         verify(semanticSearchService).search(eq(List.of("orders")), any(), eq(List.of()));
+    }
+
+    @Test
+    @DisplayName("hides sample values for row-protected tables")
+    void hidesSampleValuesForProtectedTable() {
+        McpServiceDataScope scope = new McpServiceDataScope();
+        scope.setScopeType(McpDataScopeType.DATA_SOURCE);
+        scope.setReferenceId("ds-1");
+        when(dataScopeService.getResolvedDataSourceIds("svc-1")).thenReturn(Set.of("ds-1"));
+        TableMeta table = new TableMeta("t1", "public", "orders", "Orders", List.of(), "ds-1",
+                List.of(new ColumnDef("id", "integer", "pk", List.of(), List.of("1"))));
+        when(semanticSearchService.search(List.of("orders"), new ArrayList<>(Set.of("ds-1")), List.of()))
+                .thenReturn(new SearchResult(List.of(
+                        new SemanticSearchService.DataSourceGroup("ds-1", "DS", "POSTGRESQL",
+                                "public", null, List.of(table))), List.of()));
+        when(rowPolicyService.hasEnabledPolicy("ds-1", "public", "orders")).thenReturn(true);
+
+        SearchHit hit = (SearchHit) executor.execute(
+                ctx(new SearchMetadataArgs(List.of("orders")), List.of(scope)));
+
+        assertThat(hit.dataSources().getFirst().tables().getFirst().columns().getFirst()
+                .sampleValues()).isEmpty();
     }
 
     @Test

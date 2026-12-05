@@ -22,6 +22,7 @@ import com.dati.mcp.domain.model.param.GetTableInfoArgs;
 import com.dati.mcp.domain.model.param.ListTablesArgs;
 import com.dati.mcp.server.pojo.TableListData;
 import com.dati.mcp.server.pojo.TableMetadata;
+import com.dati.permission.domain.service.RowPolicyService;
 import com.dati.semantic.domain.service.SemanticIndexService;
 import com.dati.semantic.domain.service.TermService;
 import org.junit.jupiter.api.AfterEach;
@@ -64,6 +65,9 @@ class SchemaScopeMetadataIntegrationTest {
 
     @Mock
     private SemanticIndexService semanticIndexService;
+
+    @Mock
+    private RowPolicyService rowPolicyService;
 
     @Mock
     private McpServiceDataScopeService dataScopeService;
@@ -117,7 +121,7 @@ class SchemaScopeMetadataIntegrationTest {
         listTablesExecutor = new ListTablesExecutor(
                 dataScopeService, tableInfoDAO, dataSourceService, termService, jdbcMetaService, 1000);
         getTableInfoExecutor = new GetTableInfoExecutor(
-                scopeValidator, tableMetadataService, dataSourceService);
+                scopeValidator, tableMetadataService, dataSourceService, rowPolicyService);
 
         lenient().when(dataScopeService.getResolvedDataSourceIds(SERVICE_ID)).thenReturn(Set.of(DS_ID));
         when(tableInfoDAO.findByDataSourceId(DS_ID)).thenReturn(List.of());

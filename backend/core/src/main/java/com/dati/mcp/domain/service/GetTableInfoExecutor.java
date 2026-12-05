@@ -1,5 +1,6 @@
 package com.dati.mcp.domain.service;
 
+import com.dati.datasource.domain.model.ColumnDef;
 import com.dati.datasource.domain.model.DataSource;
 import com.dati.datasource.domain.model.TableDef;
 import com.dati.datasource.domain.service.DataSourceService;
@@ -9,6 +10,7 @@ import com.dati.mcp.domain.model.McpToolType;
 import com.dati.mcp.domain.model.param.GetTableInfoArgs;
 import com.dati.mcp.server.pojo.TableMetadata;
 import com.dati.mcp.server.pojo.ToolTestData;
+import com.dati.permission.domain.service.RowPolicyService;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
@@ -21,13 +23,16 @@ public class GetTableInfoExecutor implements ToolExecutor {
     private final ScopeValidator scopeValidator;
     private final TableMetadataService tableMetadataService;
     private final DataSourceService dataSourceService;
+    private final RowPolicyService rowPolicyService;
 
     public GetTableInfoExecutor(ScopeValidator scopeValidator,
                                  TableMetadataService tableMetadataService,
-                                 DataSourceService dataSourceService) {
+                                 DataSourceService dataSourceService,
+                                 RowPolicyService rowPolicyService) {
         this.scopeValidator = scopeValidator;
         this.tableMetadataService = tableMetadataService;
         this.dataSourceService = dataSourceService;
+        this.rowPolicyService = rowPolicyService;
     }
 
     @Override
@@ -72,10 +77,25 @@ public class GetTableInfoExecutor implements ToolExecutor {
     }
 
     private TableDef toTableDef(GetTableInfoArgs.TableRef ref, TableMeta meta, boolean physical) {
-        return new TableDef(
-                physical ? meta.tableName() : ref.table(),
-                physical ? meta.schema() : ref.schema(),
-                meta.description(), meta.aliases(), meta.columns());
+        String table = physical ? meta.tableName() : ref.table();
+        String schema = physical ? meta.schema() : ref.schema();
+        String policySchema = schema != null ? schema : meta.schema();
+        TableDef definition = new TableDef(table, schema, meta.description(),
+                meta.aliases(), meta.columns());
+        return hideSamples(ref.dataSourceId(), policySchema, definition);
+    }
+
+    private TableDef hideSamples(String dataSourceId, String schema, TableDef definition) {
+        if (!rowPolicyService.hasEnabledPolicy(dataSourceId, schema, definition.table())) {
+            return definition;
+        }
+        List<ColumnDef> columns = definition.columns() == null ? null
+                : definition.columns().stream()
+                        .map(column -> new ColumnDef(column.name(), column.type(), column.comment(),
+                                column.aliases(), List.of()))
+                        .toList();
+        return new TableDef(definition.table(), definition.schema(), definition.description(),
+                definition.aliases(), columns);
     }
 
     private String defaultSchema(String dsId) {

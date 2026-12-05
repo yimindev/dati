@@ -6,6 +6,7 @@ import com.dati.db.HikariPoolManager;
 import com.dati.db.JdbcConnector;
 import com.dati.db.analysis.SqlAnalysisResult;
 import com.dati.db.analysis.SqlAnalyzer;
+import com.dati.db.rewrite.SqlPlaceholderCounter;
 import com.dati.mcp.domain.model.McpToolType;
 import com.dati.mcp.domain.model.SqlPolicy;
 import com.dati.mcp.domain.model.ToolConfig.ExecuteSqlConfig;
@@ -29,13 +30,16 @@ public class ExecuteSqlExecutor implements ToolExecutor {
     private final ScopeValidator scopeValidator;
     private final DataSourceService dataSourceService;
     private final TableAutoRegistrationService tableAutoRegistrationService;
+    private final RowPolicyEnforcer rowPolicyEnforcer;
 
     public ExecuteSqlExecutor(ScopeValidator scopeValidator,
                               DataSourceService dataSourceService,
-                              TableAutoRegistrationService tableAutoRegistrationService) {
+                              TableAutoRegistrationService tableAutoRegistrationService,
+                              RowPolicyEnforcer rowPolicyEnforcer) {
         this.scopeValidator = scopeValidator;
         this.dataSourceService = dataSourceService;
         this.tableAutoRegistrationService = tableAutoRegistrationService;
+        this.rowPolicyEnforcer = rowPolicyEnforcer;
     }
 
     @Override
@@ -64,13 +68,17 @@ public class ExecuteSqlExecutor implements ToolExecutor {
             analysis.referencedTables(), analysis.createdTables(),
             dataSource.getDefaultSchema());
 
+        String executedSql = rowPolicyEnforcer.enforce(sql, analysis, dsId,
+                dataSource.getDefaultSchema(), dataSource.getType(),
+                SqlPlaceholderCounter.count(sql));
+
         JdbcConnector connector = new JdbcConnector(dataSource);
         List<StatementResult> results;
         try (Connection conn = HikariPoolManager.getConnection(connector);
              Statement stmt = conn.createStatement()) {
             stmt.setQueryTimeout(config.getTimeout());
             stmt.setMaxRows(SqlExecutorHelper.probeRowLimit(config.getMaxRows()));
-            stmt.execute(sql);
+            stmt.execute(executedSql);
             results = SqlExecutorHelper.collect(stmt, config.getMaxRows());
         } catch (SQLException e) {
             throw new ToolExecuteException(ToolError.SQL_EXECUTION_ERROR, e.getMessage());
@@ -78,7 +86,7 @@ public class ExecuteSqlExecutor implements ToolExecutor {
 
         registerCreatedTables(dsId, analysis, dataSource.getDefaultSchema(), ctx.serviceId());
 
-        return new SqlExecution(sql, results, null);
+        return new SqlExecution(executedSql, results, null);
     }
 
     private void registerCreatedTables(String dsId, SqlAnalysisResult analysis,

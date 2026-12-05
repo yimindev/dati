@@ -41,15 +41,18 @@ public class ParameterizedSqlExecutor implements ToolExecutor {
     private final TemplateParser templateParser;
     private final SqlRenderer sqlRenderer;
     private final SystemVariableResolver systemVariableResolver;
+    private final RowPolicyEnforcer rowPolicyEnforcer;
 
     public ParameterizedSqlExecutor(ScopeValidator scopeValidator, DataSourceService dataSourceService,
                                     TemplateParser templateParser, SqlRenderer sqlRenderer,
-                                    SystemVariableResolver systemVariableResolver) {
+                                    SystemVariableResolver systemVariableResolver,
+                                    RowPolicyEnforcer rowPolicyEnforcer) {
         this.scopeValidator = scopeValidator;
         this.dataSourceService = dataSourceService;
         this.templateParser = templateParser;
         this.sqlRenderer = sqlRenderer;
         this.systemVariableResolver = systemVariableResolver;
+        this.rowPolicyEnforcer = rowPolicyEnforcer;
     }
 
     @Override
@@ -78,13 +81,16 @@ public class ParameterizedSqlExecutor implements ToolExecutor {
             analysis.referencedTables(), analysis.createdTables(),
             dataSource.getDefaultSchema());
 
+        List<ParamBinding> bindings = prepared.bindings();
+        String executedSql = rowPolicyEnforcer.enforce(sql, analysis, dsId,
+                dataSource.getDefaultSchema(), dataSource.getType(), bindings.size());
+
         JdbcConnector connector = new JdbcConnector(dataSource);
         List<StatementResult> results;
         try (Connection conn = HikariPoolManager.getConnection(connector);
-             PreparedStatement stmt = conn.prepareStatement(sql)) {
+             PreparedStatement stmt = conn.prepareStatement(executedSql)) {
             stmt.setQueryTimeout(config.getTimeout());
             stmt.setMaxRows(SqlExecutorHelper.probeRowLimit(config.getMaxRows()));
-            List<ParamBinding> bindings = prepared.bindings();
             var typeMap = config.getParameters().stream()
                 .collect(Collectors.toMap(ToolParameter::getName, ToolParameter::getType));
             for (int i = 0; i < bindings.size(); i++) {
@@ -105,7 +111,7 @@ public class ParameterizedSqlExecutor implements ToolExecutor {
             throw new ToolExecuteException(ToolError.SQL_EXECUTION_ERROR, e.getMessage());
         }
 
-        return new SqlExecution(sql, results, prepared.bindings().stream()
+        return new SqlExecution(executedSql, results, bindings.stream()
             .map(ParamBinding::value).toList());
     }
 

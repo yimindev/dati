@@ -120,6 +120,7 @@ DatI 已有两层访问控制：
 - 多值属性 / 标签 UI（模型预留，不做）。
 - 一表多策略、服务级覆盖、策略集、策略优先级。
 - 写操作的 `WITH CHECK` 行级校验。
+- 受保护表的受控写（自定义参数化工具）——V1 一律只读，见 §13.3。
 - 列级脱敏。
 - 策略审批流、版本回滚、审计查询页。
 - 数据库原生 RLS。
@@ -481,7 +482,7 @@ V1 只做**渲染预览**，不查询数据源：
 | 组件 | 位置 | 职责 |
 |---|---|---|
 | `UserAttributeService` | `permission/domain/service` | 属性定义 CRUD、用户属性值读写、解析 |
-| `RowPolicyService` | `permission/domain/service` | 策略 CRUD、按表解析启用策略、引用维护、孤儿状态 |
+| `RowPolicyService` | `permission/domain/service` | 策略 CRUD、启用策略解析、样例隐藏判定、引用维护、孤儿状态 |
 | `PolicyPredicateEngine` | `permission/domain/service` | 谓词校验/渲染 SPI；接口不暴露解析器类型 |
 | `JsqlParserPolicyPredicateEngine` | `db/rewrite/jsqlparser` | 基于 JSqlParser 的谓词校验、渲染实现 |
 | `RowPolicyEnforcer` | `mcp/domain/service` | 执行入口：判定读/写、管理员绕过、调用改写器 |
@@ -495,7 +496,7 @@ ToolExecutor
   ├─ SqlAnalyzer.analyze(sql)
   ├─ SqlPolicy.validate(...)
   ├─ ScopeValidator.validate(...)
-  └─ RowPolicyEnforcer.enforce(sql, dsId, defaultSchema)
+  └─ RowPolicyEnforcer.enforce(sql, analysis, dsId, defaultSchema, dbType, placeholders)
         ├─ 解析 principal
         ├─ 按表加载启用策略
         ├─ 写语句 → 拒绝
@@ -625,7 +626,7 @@ WHERE o.status = 'paid'
 | INSERT / UPDATE / DELETE / MERGE | 否 | 按现有 `SqlPolicy` 执行 |
 | DDL（CREATE / ALTER / DROP / TRUNCATE / RENAME / INDEX…） | 是 | 拒绝 |
 | DDL | 否 | 按现有 `SqlPolicy` 执行 |
-| SET / USE | 服务范围内有受保护表 | 拒绝 |
+| SET / USE | 目标数据源存在启用策略 | 拒绝 |
 | BEGIN / COMMIT / ROLLBACK | 任意 | 允许 |
 | 其他 / 无法解析 | 任意 | 现有 `SqlPolicy` 拒绝；涉及受保护表则 fail closed |
 
@@ -635,7 +636,7 @@ WHERE o.status = 'paid'
 - **`SET search_path` / `USE database`**：可能改变表名解析。目标数据源存在启用策略时，运行时一律拒绝 SET / USE；保存工具配置时不做校验（策略可能在之后创建）。
 - **视图 / 存储过程 / 函数**：V1 不分析内部；视图本身可配策略，基表策略不穿透。数据库账号权限是最后一道防线。
 - **多语句**：先分析全部语句，任一句违规 → 整条拒绝，避免部分执行。
-- **参数化 SQL**：渲染后的 SQL 走同一套规则；`readOnly` 注解只是提示，不是安全控制。
+- **参数化 SQL**：渲染后的 SQL 走同一套规则；V1 对受保护表同样只读，受控写（UPDATE/DELETE）作为 V1.1 待办，见 §13.3；`readOnly` 注解只是提示，不是安全控制。
 - **元数据工具**：`update_table_info` / `update_column_info` / `upsert_term` 只写 DatI 元数据，不写业务行，不受行策略限制。
 
 #### 管理员
@@ -700,6 +701,7 @@ WHERE o.status = 'paid'
 
 | 边界 | V1 行为 |
 |---|---|
+| 受保护表的受控写 | V1 一律拒绝；V1.1 评估参数化 SQL 的行范围内 UPDATE/DELETE |
 | 视图内部读取基表 | 不覆盖；视图本身可作为策略对象 |
 | 存储过程 / 函数内部读取 | 不覆盖；依赖数据库账号权限 |
 | SCHEMA_SCOPE 下未导入表 | 不保护；服务数据范围页显示覆盖率提示 |
@@ -1003,11 +1005,12 @@ PUT 属性定义只接受 `display_name` / `description`，key 与 type 不可�
 - `JsqlParserRewriteEngineTest`：单表、别名、JOIN、LEFT JOIN、子查询、CTE、UNION、自连接、多语句、schema 限定、引号标识符。
 - `RowPolicyServiceTest`：CRUD、upsert、引用维护、未纳管状态、数据源级联删除。
 - `RowPolicyRepositoryTest`：唯一约束、大小写不敏感查找、级联删除。
+- `RowPolicyEnforcerTest`：读改写、写拒绝、SET/EXPLAIN/FOR UPDATE/SELECT INTO 拒绝、管理员绕过、schema 缺失、占位符保持。
 - `UserAttributeServiceTest`：类型解析、空值清除、控制字符拒绝、key/type 不可变、删除被引用阻断。
 
 ### 12.2 集成测试（H2）
 
-- 两个用户不同 `org`，同一张表 `execute_sql` 返回不同行。
+- 两个用户不同 `org`，同一张表 `execute_sql` 返回不同行（`RowPolicyExecutorIntegrationTest`）。
 - JOIN / 子查询 / CTE / UNION 均被过滤。
 - 自连接两个别名都被过滤。
 - `INSERT/UPDATE/DELETE/DDL` 引用受保护表 → 拒绝，数据未变。
@@ -1072,10 +1075,19 @@ PUT 属性定义只接受 `display_name` / `description`，key 与 type 不可�
 
 | 版本 | 能力 |
 |---|---|
-| V1.1 | 多值属性 / 标签、批量应用策略、重新关联未纳管策略、审计查询页 |
+| V1.1 | 多值属性 / 标签、批量应用策略、重新关联未纳管策略、审计查询页、受保护表的 `ROW_SCOPED_WRITE`（仅参数化 SQL，单表 UPDATE/DELETE） |
 | V1.5 | 外部身份源、claim → 属性映射、token exchange |
-| V2 | 写操作行级校验（UPDATE/DELETE 注入、INSERT/UPDATE `WITH CHECK`）、列级脱敏 |
+| V2 | INSERT / UPDATE 的 `WITH CHECK`、列级脱敏 |
 | V3 | 外部 PDP、数据库原生 RLS、策略审批流、平台级租户 |
+
+### 13.3 已知限制与待办（V1）
+
+| ID | 限制 | V1 行为 | 影响 / 绕行 | 后续 |
+|---|---|---|---|---|
+| LIMIT-01 | 受保护表的受控写 | `execute_sql` 与参数化 SQL 对受保护表一律只读；INSERT / UPDATE / DELETE / DDL 全部拒绝 | 自定义工具无法对受保护表做受控更新；需要写入时走未保护 staging 表、数据库存储过程或数据库账号 | V1.1 评估 `ROW_SCOPED_WRITE`：仅参数化 SQL、单表 UPDATE/DELETE、谓词注入 WHERE、禁止修改策略引用列；INSERT 单独设计 |
+| LIMIT-02 | INSERT 的 `WITH CHECK` | 受保护表 INSERT 一律拒绝 | 需要插入时走未保护表/存储过程 | V2：`WITH CHECK` 或窄版绑定值校验 |
+
+> 这是 V1 的有意取舍，不是缺陷：缺少 `WITH CHECK` 时允许写，会留下“改分区列 / 插入别人的行”的漏洞。V1 先把读路径闭环，写路径在 V1.1/V2 单独设计。
 
 ## 14. 风险与待确认
 

@@ -141,6 +141,19 @@ public final class SqlAnalyzer {
         Set<TableRef> referenced = new LinkedHashSet<>(finder.getTableRefs());
         Set<TableRef> created = new LinkedHashSet<>();
 
+        if (stmt instanceof DescribeStatement describe) {
+            TableRef target = toTableRef(describe.getTable());
+            if (target != null) {
+                referenced.add(target);
+            }
+        }
+        if (stmt instanceof ExplainStatement explain) {
+            TableRef target = toTableRef(explain.getTable());
+            if (target != null) {
+                referenced.add(target);
+            }
+        }
+
         if (stmt instanceof CreateTable createTable) {
             TableRef target = toTableRef(createTable.getTable());
             if (target != null) {

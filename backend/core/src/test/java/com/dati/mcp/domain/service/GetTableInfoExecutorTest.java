@@ -14,6 +14,7 @@ import com.dati.mcp.domain.model.ToolConfig;
 import com.dati.mcp.domain.model.ToolError;
 import com.dati.mcp.domain.model.param.GetTableInfoArgs;
 import com.dati.mcp.server.pojo.TableMetadata;
+import com.dati.permission.domain.service.RowPolicyService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -46,11 +47,15 @@ class GetTableInfoExecutorTest {
     @Mock
     private DataSourceService dataSourceService;
 
+    @Mock
+    private RowPolicyService rowPolicyService;
+
     private GetTableInfoExecutor executor;
 
     @BeforeEach
     void setUp() {
-        executor = new GetTableInfoExecutor(scopeValidator, tableMetadataService, dataSourceService);
+        executor = new GetTableInfoExecutor(scopeValidator, tableMetadataService, dataSourceService,
+                rowPolicyService);
     }
 
     private ToolExecutionContext ctx(GetTableInfoArgs args) {
@@ -99,6 +104,38 @@ class GetTableInfoExecutorTest {
         assertThat(def.schema()).isNull();
         assertThat(def.description()).isEqualTo("Orders table");
         verify(scopeValidator).validateDataSource(anyList(), eq("ds-1"));
+    }
+
+    @Test
+    @DisplayName("hides sample values for a row-protected table")
+    void hidesSampleValuesForProtectedTable() {
+        TableMeta meta = new TableMeta("t1", "public", "orders", "Orders table", List.of(), "ds-1",
+                List.of(new ColumnDef("id", "integer", "primary key", List.of(), List.of("1", "2"))));
+        when(tableMetadataService.getTableMeta("ds-1", "public", "orders"))
+                .thenReturn(Optional.of(meta));
+        when(rowPolicyService.hasEnabledPolicy("ds-1", "public", "orders")).thenReturn(true);
+
+        GetTableInfoArgs args = new GetTableInfoArgs(List.of(
+                new GetTableInfoArgs.TableRef("ds-1", "public", "orders", null)));
+        TableMetadata result = (TableMetadata) executor.execute(ctx(args));
+
+        assertThat(result.tables().getFirst().columns().getFirst().sampleValues()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("keeps sample values for an unprotected table")
+    void keepsSampleValuesForUnprotectedTable() {
+        TableMeta meta = new TableMeta("t1", "public", "orders", "Orders table", List.of(), "ds-1",
+                List.of(new ColumnDef("id", "integer", "primary key", List.of(), List.of("1", "2"))));
+        when(tableMetadataService.getTableMeta("ds-1", "public", "orders"))
+                .thenReturn(Optional.of(meta));
+
+        GetTableInfoArgs args = new GetTableInfoArgs(List.of(
+                new GetTableInfoArgs.TableRef("ds-1", "public", "orders", null)));
+        TableMetadata result = (TableMetadata) executor.execute(ctx(args));
+
+        assertThat(result.tables().getFirst().columns().getFirst().sampleValues())
+                .containsExactly("1", "2");
     }
 
     @Test

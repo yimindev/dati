@@ -7,6 +7,7 @@ import com.dati.datasource.repository.dao.ColumnInfoDAO;
 import com.dati.datasource.repository.dao.TableInfoDAO;
 import com.dati.datasource.repository.po.ColumnInfoPO;
 import com.dati.datasource.repository.po.TableInfoPO;
+import com.dati.permission.domain.service.RowPolicyService;
 import com.dati.semantic.domain.SemanticEntityType;
 import com.dati.semantic.domain.service.SemanticIndexService;
 import com.dati.semantic.repository.po.EntityReference;
@@ -34,6 +35,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -57,6 +59,9 @@ class ColumnValueServiceTest {
     @Mock
     private com.dati.permission.domain.service.PermissionService permissionService;
 
+    @Mock
+    private RowPolicyService rowPolicyService;
+
     @Captor
     private ArgumentCaptor<List<SemanticSearchDocument>> captor;
 
@@ -73,7 +78,8 @@ class ColumnValueServiceTest {
         columnValueConfig.setColumnValueLengthLimit(256);
 
         columnValueService = new ColumnValueService(
-                columnInfoDAO, tableInfoDAO, jdbcMetaService, semanticIndexService, columnValueConfig, permissionService);
+                columnInfoDAO, tableInfoDAO, jdbcMetaService, semanticIndexService, columnValueConfig,
+                permissionService, rowPolicyService);
 
         testColumnPO = new ColumnInfoPO();
         testColumnPO.setId("col1");
@@ -301,6 +307,40 @@ class ColumnValueServiceTest {
             assertThat(second.getId()).isEqualTo("doc2");
             assertThat(second.getValue()).isEqualTo("上海");
             assertThat(second.getSynonyms()).isEmpty();
+        }
+
+        @Test
+        @DisplayName("returns an empty page for a protected table without EDIT permission")
+        void getValues_protectedTableWithoutEditReturnsEmpty() {
+            testTablePO.setSchema("public");
+            when(rowPolicyService.hasEnabledPolicy("ds1", "public", "users")).thenReturn(true);
+            lenient().doThrow(new DatiException(com.dati.base.exception.ErrorCode.PERMISSION_DENIED))
+                    .when(permissionService).requireDataSource("ds1",
+                            com.dati.permission.domain.model.Permission.EDIT);
+
+            Page<ColumnValueService.ValueItem> result = columnValueService.getValues(
+                    "ds1", "table1", "col1", new PageReq(), null);
+
+            assertThat(result.getContent()).isEmpty();
+            verify(semanticIndexService, never()).findByTableFieldAndTypePaginated(
+                    anyString(), anyString(), any(), any(), any());
+        }
+
+        @Test
+        @DisplayName("returns values for a protected table when the user can EDIT")
+        void getValues_protectedTableWithEditReturnsValues() {
+            testTablePO.setSchema("public");
+            when(rowPolicyService.hasEnabledPolicy("ds1", "public", "users")).thenReturn(true);
+            SemanticSearchDocument doc = createValueDoc("doc1", List.of("北京"));
+            when(semanticIndexService.findByTableFieldAndTypePaginated(
+                    eq("table1"), eq("status"), eq(SemanticEntityType.FIELD_VALUE), isNull(), any(Pageable.class)))
+                    .thenReturn(new PageImpl<>(List.of(doc), PageRequest.of(0, 10), 1));
+
+            Page<ColumnValueService.ValueItem> result = columnValueService.getValues(
+                    "ds1", "table1", "col1", new PageReq(), null);
+
+            assertThat(result.getContent()).hasSize(1);
+            assertThat(result.getContent().getFirst().getValue()).isEqualTo("北京");
         }
 
         @Test

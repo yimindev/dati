@@ -43,6 +43,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.times;
@@ -78,6 +79,9 @@ class ExecuteSqlExecutorSchemaScopeIntegrationTest {
     @Mock
     private SemanticIndexService semanticIndexService;
 
+    @Mock
+    private RowPolicyEnforcer rowPolicyEnforcer;
+
     private ExecuteSqlExecutor executor;
     private JdbcConnector connector;
 
@@ -111,7 +115,10 @@ class ExecuteSqlExecutorSchemaScopeIntegrationTest {
         TableAutoRegistrationService autoRegistrationService = new TableAutoRegistrationService(
                 tableInfoDAO, columnInfoDAO, jdbcMetaService, semanticIndexService);
         ScopeValidator scopeValidator = new ScopeValidator(tableInfoDAO, subjectTableDAO, subjectDAO);
-        executor = new ExecuteSqlExecutor(scopeValidator, dataSourceService, autoRegistrationService);
+        lenient().when(rowPolicyEnforcer.enforce(anyString(), any(), anyString(), any(), any(), anyInt()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        executor = new ExecuteSqlExecutor(scopeValidator, dataSourceService, autoRegistrationService,
+                rowPolicyEnforcer);
     }
 
     @AfterEach

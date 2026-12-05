@@ -1,13 +1,15 @@
 package com.dati.mcp.domain.service;
 
+import com.dati.datasource.domain.model.ColumnDef;
+import com.dati.datasource.domain.model.DataSourceDef;
+import com.dati.datasource.domain.model.TableDef;
 import com.dati.mcp.domain.model.McpDataScopeType;
 import com.dati.mcp.domain.model.McpServiceDataScope;
 import com.dati.mcp.domain.model.McpToolType;
 import com.dati.mcp.domain.model.param.SearchMetadataArgs;
-import com.dati.datasource.domain.model.DataSourceDef;
-import com.dati.datasource.domain.model.TableDef;
 import com.dati.mcp.server.pojo.SearchHit;
 import com.dati.mcp.server.pojo.ToolTestData;
+import com.dati.permission.domain.service.RowPolicyService;
 import com.dati.semantic.domain.model.TermDef;
 import com.dati.semantic.domain.service.SemanticSearchService;
 import com.dati.semantic.domain.service.SemanticSearchService.SearchResult;
@@ -22,11 +24,14 @@ public class SearchMetadataExecutor implements ToolExecutor {
 
     private final McpServiceDataScopeService dataScopeService;
     private final SemanticSearchService semanticSearchService;
+    private final RowPolicyService rowPolicyService;
 
     public SearchMetadataExecutor(McpServiceDataScopeService dataScopeService,
-                                   SemanticSearchService semanticSearchService) {
+                                   SemanticSearchService semanticSearchService,
+                                   RowPolicyService rowPolicyService) {
         this.dataScopeService = dataScopeService;
         this.semanticSearchService = semanticSearchService;
+        this.rowPolicyService = rowPolicyService;
     }
 
     @Override
@@ -58,6 +63,7 @@ public class SearchMetadataExecutor implements ToolExecutor {
                         g.tables().stream()
                                 .map(tm -> new TableDef(tm.tableName(), tm.schema(),
                                         tm.description(), tm.aliases(), tm.columns()))
+                                .map(table -> hideSamples(g.dataSourceId(), g.defaultSchema(), table))
                                 .toList()))
                 .toList();
 
@@ -66,5 +72,19 @@ public class SearchMetadataExecutor implements ToolExecutor {
                 .toList();
 
         return new SearchHit(keywords, dataSources, terms);
+    }
+
+    private TableDef hideSamples(String dataSourceId, String defaultSchema, TableDef definition) {
+        String schema = definition.schema() != null ? definition.schema() : defaultSchema;
+        if (!rowPolicyService.hasEnabledPolicy(dataSourceId, schema, definition.table())) {
+            return definition;
+        }
+        List<ColumnDef> columns = definition.columns() == null ? null
+                : definition.columns().stream()
+                        .map(column -> new ColumnDef(column.name(), column.type(), column.comment(),
+                                column.aliases(), List.of()))
+                        .toList();
+        return new TableDef(definition.table(), definition.schema(), definition.description(),
+                definition.aliases(), columns);
     }
 }

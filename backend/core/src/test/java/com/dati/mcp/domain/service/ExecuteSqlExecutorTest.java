@@ -46,11 +46,17 @@ class ExecuteSqlExecutorTest {
     @Mock
     private TableAutoRegistrationService tableAutoRegistrationService;
 
+    @Mock
+    private RowPolicyEnforcer rowPolicyEnforcer;
+
     private ExecuteSqlExecutor executor;
 
     @BeforeEach
     void setUp() {
-        executor = new ExecuteSqlExecutor(scopeValidator, dataSourceService, tableAutoRegistrationService);
+        lenient().when(rowPolicyEnforcer.enforce(anyString(), any(), anyString(), any(), any(), anyInt()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+        executor = new ExecuteSqlExecutor(scopeValidator, dataSourceService,
+                tableAutoRegistrationService, rowPolicyEnforcer);
     }
 
     private Statement mockSuccessfulStatement() throws SQLException {

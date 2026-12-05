@@ -10,6 +10,7 @@ import com.dati.datasource.repository.po.ColumnInfoPO;
 import com.dati.datasource.repository.po.TableInfoPO;
 import com.dati.permission.domain.model.Permission;
 import com.dati.permission.domain.service.PermissionService;
+import com.dati.permission.domain.service.RowPolicyService;
 import com.dati.semantic.domain.SemanticEntityType;
 import com.dati.semantic.domain.service.SemanticIndexService;
 import com.dati.semantic.repository.po.EntityReference;
@@ -37,6 +38,7 @@ public class ColumnValueService {
     private final SemanticIndexService semanticIndexService;
     private final ColumnValueConfig columnValueConfig;
     private final PermissionService permissionService;
+    private final RowPolicyService rowPolicyService;
 
     public ColumnValueService(
             ColumnInfoDAO columnInfoDAO,
@@ -44,13 +46,15 @@ public class ColumnValueService {
             JdbcMetaService jdbcMetaService,
             SemanticIndexService semanticIndexService,
             ColumnValueConfig columnValueConfig,
-            PermissionService permissionService) {
+            PermissionService permissionService,
+            RowPolicyService rowPolicyService) {
         this.columnInfoDAO = columnInfoDAO;
         this.tableInfoDAO = tableInfoDAO;
         this.jdbcMetaService = jdbcMetaService;
         this.semanticIndexService = semanticIndexService;
         this.columnValueConfig = columnValueConfig;
         this.permissionService = permissionService;
+        this.rowPolicyService = rowPolicyService;
     }
 
     public void extractValues(String datasourceId, String tableId, String columnId, boolean overwrite)
@@ -180,6 +184,10 @@ public class ColumnValueService {
         ColumnPath path = requireColumnInPath(datasourceId, tableId, columnId);
         ColumnInfoPO columnPO = path.column();
         permissionService.requireDataSource(path.table().getDataSourceId(), Permission.VIEW);
+        if (rowPolicyService.hasEnabledPolicy(datasourceId, path.table().getSchema(),
+                path.table().getName()) && !canEdit(datasourceId)) {
+            return Page.empty(pageReq.toPageRequest());
+        }
 
         Page<SemanticSearchDocument> docsPage = semanticIndexService.findByTableFieldAndTypePaginated(
                 columnPO.getTableId(),
@@ -190,6 +198,18 @@ public class ColumnValueService {
         );
 
         return docsPage.map(ColumnValueService::toValueItem);
+    }
+
+    private boolean canEdit(String datasourceId) {
+        try {
+            permissionService.requireDataSource(datasourceId, Permission.EDIT);
+            return true;
+        } catch (DatiException e) {
+            if (e.getCode() == ErrorCode.PERMISSION_DENIED) {
+                return false;
+            }
+            throw e;
+        }
     }
 
     private ColumnPath requireColumnInPath(String datasourceId, String tableId, String columnId) {
