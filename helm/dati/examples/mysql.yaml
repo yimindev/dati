@@ -1,0 +1,5 @@
+existingSecret: dati-config
+
+database:
+  url: jdbc:mysql://mysql.example.com:3306/dati
+  username: dati

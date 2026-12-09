@@ -22,4 +22,7 @@ public class UserPO extends BasePO {
     @Column(length = 64)
     private String displayName;
 
+    @Column(length = 64, unique = true)
+    private String oidcIdentity;
+
 }

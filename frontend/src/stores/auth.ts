@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import {
+  exchangeOidcLogin,
   guestLogin as apiGuestLogin,
   login as apiLogin,
   me,
@@ -50,6 +51,17 @@ export const useAuthStore = defineStore("auth", () => {
     }
   }
 
+  async function completeOidcLogin() {
+    loading.value = true;
+    try {
+      const resp = await exchangeOidcLogin();
+      localStorage.setItem("access_token", resp.token);
+      token.value = resp.token;
+    } finally {
+      loading.value = false;
+    }
+  }
+
   async function register(
     name: string,
     password: string,
@@ -92,6 +104,7 @@ export const useAuthStore = defineStore("auth", () => {
     isGuest,
     login,
     loginAsGuest,
+    completeOidcLogin,
     register,
     fetchUser,
     logout,

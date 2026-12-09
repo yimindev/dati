@@ -1,10 +1,11 @@
-import { del, get, post } from "./http";
+import { del, get, http, post } from "./http";
 import type {
   ApiKey,
   ApiKeyCreated,
   IdResponse,
   LoginRequest,
   LoginResponse,
+  OidcProvider,
   RegisterRequest,
   User,
 } from "./types";
@@ -23,6 +24,17 @@ export async function login(
 
 export async function guestLogin(): Promise<LoginResponse> {
   return post<LoginResponse>("/v1/auth/guest");
+}
+
+export function listOidcProviders(): Promise<OidcProvider[]> {
+  return http.get<OidcProvider[], OidcProvider[]>("/v1/public/auth/oidc/providers", { baseURL: "" });
+}
+
+export function exchangeOidcLogin(): Promise<LoginResponse> {
+  return http.post<LoginResponse, LoginResponse>("/v1/public/auth/oidc/exchange", undefined, {
+    baseURL: "",
+    headers: { "X-DatI-OIDC": "1" },
+  });
 }
 
 export async function register(request: RegisterRequest): Promise<IdResponse> {

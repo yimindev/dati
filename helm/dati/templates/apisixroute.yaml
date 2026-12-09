@@ -1,0 +1,22 @@
+{{- if .Values.apisixRoute.enabled }}
+apiVersion: apisix.apache.org/v2
+kind: ApisixRoute
+metadata:
+  name: {{ include "dati.name" . }}
+  labels:
+    {{- include "dati.labels" . | nindent 4 }}
+spec:
+  {{- with .Values.apisixRoute.className }}
+  ingressClassName: {{ . | quote }}
+  {{- end }}
+  http:
+    - name: dati
+      match:
+        hosts:
+          - {{ required "apisixRoute.host is required when the route is enabled" .Values.apisixRoute.host | quote }}
+        paths:
+          - "/*"
+      backends:
+        - serviceName: {{ include "dati.name" . }}
+          servicePort: {{ .Values.service.port }}
+{{- end }}

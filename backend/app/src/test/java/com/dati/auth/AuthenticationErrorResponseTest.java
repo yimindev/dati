@@ -40,6 +40,15 @@ class AuthenticationErrorResponseTest {
     private SemanticSearchDAO semanticSearchDAO;
 
     @Test
+    void oidcIsDisabledByDefault() throws Exception {
+        mockMvc.perform(get("/auth/oidc/login")).andExpect(status().isNotFound());
+        mockMvc.perform(get("/v1/public/auth/oidc/providers"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$").isEmpty());
+        mockMvc.perform(post("/v1/public/auth/oidc/exchange").header("X-DatI-OIDC", "1"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     @DisplayName("Invalid bearer token should return 401 with AUTH002 JSON body and Bearer challenge")
     void invalidToken_shouldReturnAuth002Body() throws Exception {
         mockMvc.perform(get("/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer not.a.jwt"))

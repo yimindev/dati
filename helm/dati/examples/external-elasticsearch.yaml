@@ -1,0 +1,9 @@
+existingSecret: dati-config
+
+imagePullSecrets:
+  - name: docker-secret
+
+elasticsearch:
+  enabled: false
+  url: https://search.example.com:9200
+  username: dati

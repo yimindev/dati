@@ -4,6 +4,12 @@ system:
 
 server:
   port: 8085
+  servlet:
+    session:
+      tracking-modes: cookie
+      cookie:
+        http-only: true
+        same-site: lax
 
 spring:
   application:
@@ -48,6 +54,16 @@ auth:
     # JWT_SECRET is mandatory outside the dev profile (no committed default).
     secret: ${JWT_SECRET}
     expiration-seconds: 604800
+  oidc:
+    enabled: ${OIDC_ENABLED:false}
+    providers:
+      oidc:
+        client-id: ${OIDC_CLIENT_ID:}
+        client-secret: ${OIDC_CLIENT_SECRET:}
+        issuer-uri: ${OIDC_ISSUER_URI:}
+        redirect-uri: ${OIDC_REDIRECT_URI:}
+        oidc-extend-params: ${OIDC_EXTEND_PARAMS:}
+        display-name: ${OIDC_DISPLAY_NAME:OIDC}
 
 dati:
   elasticsearch:

@@ -57,6 +57,14 @@ export default {
     guestLoginFailed: "进入游客模式失败",
     guestFooterHint: "无需注册账号",
     guestLoginAction: "游客体验 →",
+    oidc: {
+      signIn: "使用 {provider} 登录",
+      denied: "已取消单点登录。",
+      callback: "单点登录请求无效或已过期，请在此页面重新发起登录。",
+      token: "身份提供方未能完成登录，请重试。",
+      userinfo: "无法从身份提供方验证你的用户信息。",
+      account: "DatI 无法登录你的账号，请重试或联系管理员。",
+    },
   },
 
   common: {
