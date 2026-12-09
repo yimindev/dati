@@ -30,6 +30,10 @@ export default defineConfig({
         target: "http://localhost:8085",
         changeOrigin: true,
       },
+      "/auth": {
+        target: "http://localhost:8085",
+        changeOrigin: true,
+      },
       "/api": {
         target: "http://localhost:8085",
         rewrite: (path) => path.replace(/^\/api/, '')

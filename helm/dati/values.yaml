@@ -1,0 +1,82 @@
+image:
+  repository: ghcr.io/yimindev/dati
+  tag: latest
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+nodeSelector:
+  kubernetes.io/os: linux
+  kubernetes.io/arch: amd64
+
+service:
+  port: 8085
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 1536Mi
+  limits:
+    cpu: "2"
+    memory: 4Gi
+
+persistence:
+  # Only used when the embedded H2 database is enabled.
+  size: 10Gi
+  storageClassName: null
+  existingClaim: ""
+
+database:
+  h2:
+    enabled: false
+  # External MySQL is the default. Set its JDBC URL before installing the chart.
+  url: ""
+  username: dati
+  platform: org.hibernate.dialect.MySQLDialect
+
+config:
+  adminUsers: admin
+  forwardHeadersStrategy: none
+  oidc:
+    enabled: false
+    clientId: ""
+    issuerUri: ""
+    redirectUri: ""
+    oidc_extend_params: {}
+    displayName: OIDC
+
+elasticsearch:
+  enabled: true
+  image: davyinsa/elasticsearch-ik:8.18.7
+  pullPolicy: IfNotPresent
+  # Set url when the bundled Elasticsearch is disabled.
+  url: ""
+  username: elastic
+  heap: 512m
+  # Empty values select IK for the bundled node and standard for an external cluster.
+  indexAnalyzer: ""
+  searchAnalyzer: ""
+  resources:
+    requests:
+      cpu: 250m
+      memory: 768Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  persistence:
+    size: 10Gi
+    storageClassName: null
+    existingClaim: ""
+
+# Use a Secret in the release namespace to avoid placing credentials in Helm values.
+existingSecret: ""
+secrets:
+  jwtSecret: ""
+  elasticsearchPassword: ""
+  databasePassword: ""
+  oidcClientSecret: ""
+
+apisixRoute:
+  enabled: false
+  host: ""
+  className: ""

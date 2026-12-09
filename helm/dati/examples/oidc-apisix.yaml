@@ -1,0 +1,19 @@
+existingSecret: dati-config
+
+imagePullSecrets:
+  - name: docker-secret
+
+config:
+  forwardHeadersStrategy: native
+  oidc:
+    enabled: true
+    clientId: your_client_id
+    issuerUri: https://id.example.com
+    redirectUri: https://dati.example.com/auth/oidc/callback
+    # Uncomment for a Casdoor provider that should use DingTalk:
+    # oidc_extend_params:
+    #   provider_hint: dingtalk
+
+apisixRoute:
+  enabled: true
+  host: dati.example.com

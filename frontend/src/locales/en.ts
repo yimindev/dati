@@ -57,6 +57,14 @@ export default {
     guestLoginFailed: "Failed to enter guest mode",
     guestFooterHint: "No account required",
     guestLoginAction: "Try as Guest →",
+    oidc: {
+      signIn: "Sign in with {provider}",
+      denied: "Single sign-on was canceled.",
+      callback: "The single sign-on request is invalid or expired. Start again from this page.",
+      token: "The identity provider could not complete sign-in. Try again.",
+      userinfo: "Your profile could not be verified with the identity provider.",
+      account: "DatI could not sign in to your account. Try again or contact an administrator.",
+    },
   },
 
   common: {

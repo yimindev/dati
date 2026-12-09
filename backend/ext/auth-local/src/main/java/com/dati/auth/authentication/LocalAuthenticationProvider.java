@@ -53,7 +53,7 @@ public class LocalAuthenticationProvider implements AuthenticationProvider {
         UserPO userPO = userRepository.findByName(LoginName.normalize(request.name()))
                 .orElseThrow(() -> new DatiException(ErrorCode.AUTH_LOGIN_FAILED));
 
-        if (!passwordEncoder.matches(request.password(), userPO.getPassword())) {
+        if (userPO.getOidcIdentity() != null || !passwordEncoder.matches(request.password(), userPO.getPassword())) {
             throw new DatiException(ErrorCode.AUTH_LOGIN_FAILED);
         }
 

@@ -12,6 +12,8 @@ public interface UserRepository extends JpaRepository<UserPO, String> {
 
     Optional<UserPO> findByName(String name);
 
+    Optional<UserPO> findByOidcIdentity(String oidcIdentity);
+
     boolean existsByName(String name);
 
     List<UserPO> findByNameContainingIgnoreCaseOrDisplayNameContainingIgnoreCase(String name, String displayName);

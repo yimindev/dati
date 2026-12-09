@@ -1,0 +1,78 @@
+{{- if .Values.elasticsearch.enabled }}
+{{- $es := .Values.elasticsearch }}
+{{- $selector := include "dati.selector" (dict "Chart" .Chart "Release" .Release "component" "elasticsearch") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dati.elasticsearchName" . }}
+  labels:
+    {{- $selector | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+      {{- if not .Values.existingSecret }}
+      annotations:
+        checksum/secret: {{ .Values.secrets.elasticsearchPassword | sha256sum }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: elasticsearch
+          image: {{ $es.image | quote }}
+          imagePullPolicy: {{ $es.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 9200
+          env:
+            - name: ES_SETTING_DISCOVERY_TYPE
+              value: single-node
+            - name: ES_SETTING_XPACK_SECURITY_ENABLED
+              value: "true"
+            - name: ES_SETTING_NODE_STORE_ALLOW__MMAP
+              value: "false"
+            - name: ES_JAVA_OPTS
+              value: {{ printf "-Xms%s -Xmx%s" $es.heap $es.heap | quote }}
+            - name: ELASTIC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dati.secretName" . }}
+                  key: SPRING_ELASTICSEARCH_PASSWORD
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  curl --fail --silent --max-time 4 --output /dev/null \
+                    --user "elastic:$ELASTIC_PASSWORD" \
+                    'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=3s'
+            periodSeconds: 5
+            timeoutSeconds: 5
+          resources:
+            {{- toYaml $es.resources | nindent 12 }}
+          volumeMounts:
+            - name: data
+              mountPath: /usr/share/elasticsearch/data
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ include "dati.elasticsearchClaim" . }}
+{{- end }}

@@ -26,8 +26,18 @@ const router = createRouter({
 
 const publicPaths = ["/login", "/register"];
 
-router.beforeEach((to) => {
+router.beforeEach(async (to) => {
   const authStore = useAuthStore();
+
+  if (to.path === "/login" && typeof to.query.oidc === "string") {
+    if (to.query.oidc !== "success") return true;
+    try {
+      await authStore.completeOidcLogin();
+      return { path: "/", replace: true };
+    } catch {
+      return { path: "/login", query: { oidc: "callback" }, replace: true };
+    }
+  }
 
   if (authStore.isLoggedIn && publicPaths.includes(to.path)) {
     return "/";
@@ -44,7 +54,7 @@ app.use(pinia)
 app.use(router)
 app.use(i18n)
 
-await setupI18n()
+await Promise.all([setupI18n(), router.isReady()])
 
 console.log(
   `%c DatI %c v${__APP_VERSION__} `,

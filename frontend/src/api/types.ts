@@ -41,6 +41,11 @@ export interface LoginResponse {
   token: string;
 }
 
+export interface OidcProvider {
+  id: string;
+  display_name: string;
+}
+
 export interface User {
   id: string;
   name: string;

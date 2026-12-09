@@ -1,13 +1,19 @@
 <script setup lang="ts">
-import { ref } from "vue";
+import { onMounted, ref } from "vue";
 import { useI18n } from "vue-i18n";
+import { useRoute, useRouter } from "vue-router";
 import { Lock, User } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
+import { listOidcProviders } from "~/api/auth";
 import { notifyError } from "~/api/http";
+import type { OidcProvider } from "~/api/types";
 import { useAuthStore } from "~/stores/auth";
 
 const { t } = useI18n();
 const authStore = useAuthStore();
+const route = useRoute();
+const router = useRouter();
+const providers = ref<OidcProvider[]>([]);
 
 const form = ref({
   name: "",
@@ -33,6 +39,23 @@ async function handleGuestLogin() {
     notifyError(err, t("auth.guestLoginFailed"));
   }
 }
+
+onMounted(async () => {
+  void listOidcProviders().then((items) => {
+    providers.value = items;
+  }).catch(() => {});
+
+  const { oidc: outcome, ...query } = route.query;
+  if (typeof outcome !== "string") return;
+
+  if (outcome === "denied") {
+    ElMessage.info(t("auth.oidc.denied"));
+  } else {
+    const reason = ["token", "userinfo", "account"].includes(outcome) ? outcome : "callback";
+    ElMessage.error(t(`auth.oidc.${reason}`));
+  }
+  await router.replace({ path: "/login", query });
+});
 </script>
 
 <template>
@@ -76,6 +99,18 @@ async function handleGuestLogin() {
           </el-button>
         </el-form-item>
       </el-form>
+
+      <div v-if="providers.length" class="mb-4 flex flex-col gap-2">
+        <el-button
+          v-for="provider in providers"
+          :key="provider.id"
+          tag="a"
+          :href="`/auth/${encodeURIComponent(provider.id)}/login`"
+          class="!ml-0 w-full cursor-pointer"
+        >
+          {{ t("auth.oidc.signIn", { provider: provider.display_name }) }}
+        </el-button>
+      </div>
 
       <div class="text-center text-sm">
         <span class="text-[var(--ep-text-color-regular)]">{{

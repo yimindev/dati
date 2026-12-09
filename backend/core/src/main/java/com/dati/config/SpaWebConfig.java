@@ -102,7 +102,7 @@ public class SpaWebConfig implements WebMvcConfigurer {
     private static final class SpaFallbackResolver extends PathResourceResolver {
 
         private static final Set<String> API_ROOTS =
-                Set.of("v1", "api", "v3", "h2-console", "swagger-ui", "actuator");
+                Set.of("v1", "auth", "api", "v3", "h2-console", "swagger-ui", "actuator");
 
         @Override
         protected Resource getResource(@NonNull String resourcePath, @NonNull Resource location) throws IOException {

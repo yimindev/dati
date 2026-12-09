@@ -1,0 +1,154 @@
+{{- $oidc := .Values.config.oidc }}
+{{- $database := .Values.database }}
+{{- $h2 := $database.h2.enabled }}
+{{- $image := printf "%s:%s" .Values.image.repository .Values.image.tag }}
+{{- $selector := include "dati.selector" (dict "Chart" .Chart "Release" .Release "component" "app") }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dati.name" . }}
+  labels:
+    {{- $selector | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- $selector | nindent 8 }}
+      {{- if not .Values.existingSecret }}
+      annotations:
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      initContainers:
+        - name: wait-for-elasticsearch
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            - /bin/sh
+            - -ec
+            - |
+              echo 'Waiting for Elasticsearch cluster health'
+              auth=$(printf '%s:%s' "$SPRING_ELASTICSEARCH_USERNAME" "$SPRING_ELASTICSEARCH_PASSWORD" | base64 | tr -d '\n')
+              until wget -q -T 5 -O /dev/null --header="Authorization: Basic $auth" \
+                "$SPRING_ELASTICSEARCH_URIS/_cluster/health?wait_for_status=yellow&timeout=3s"; do
+                sleep 3
+              done
+          env:
+            {{- include "dati.elasticsearchEnv" . | nindent 12 }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      containers:
+        - name: dati
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8085
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: prod
+            - name: SPRING_DATASOURCE_URL
+              {{- if $h2 }}
+              value: "jdbc:h2:file:/app/db/dati;QUERY_TIMEOUT=30;mode=mysql"
+              {{- else }}
+              value: {{ required "database.url is required when database.h2.enabled is false" ($database.url | default "" | trim) | quote }}
+              {{- end }}
+            - name: SPRING_DATASOURCE_USERNAME
+              value: {{ ternary "sa" $database.username $h2 | quote }}
+            - name: SPRING_DATASOURCE_PASSWORD
+              {{- if $h2 }}
+              value: ""
+              {{- else }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dati.secretName" . }}
+                  key: SPRING_DATASOURCE_PASSWORD
+              {{- end }}
+            - name: SPRING_JPA_DATABASE_PLATFORM
+              value: {{ ternary "org.hibernate.dialect.H2Dialect" $database.platform $h2 | quote }}
+            {{- include "dati.elasticsearchEnv" . | nindent 12 }}
+            - name: DATI_ELASTICSEARCH_INDEX_ANALYZER
+              value: {{ default (ternary "ik_max_word" "standard" .Values.elasticsearch.enabled) .Values.elasticsearch.indexAnalyzer | quote }}
+            - name: DATI_ELASTICSEARCH_SEARCH_ANALYZER
+              value: {{ default (ternary "ik_smart" "standard" .Values.elasticsearch.enabled) .Values.elasticsearch.searchAnalyzer | quote }}
+            - name: ADMIN_USERS
+              value: {{ .Values.config.adminUsers | quote }}
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dati.secretName" . }}
+                  key: JWT_SECRET
+            - name: SERVER_FORWARD_HEADERS_STRATEGY
+              value: {{ .Values.config.forwardHeadersStrategy | quote }}
+            - name: OIDC_ENABLED
+              value: {{ $oidc.enabled | quote }}
+            {{- if $oidc.enabled }}
+            - name: OIDC_CLIENT_ID
+              value: {{ required "config.oidc.clientId is required when OIDC is enabled" $oidc.clientId | quote }}
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "dati.secretName" . }}
+                  key: OIDC_CLIENT_SECRET
+            - name: OIDC_ISSUER_URI
+              value: {{ required "config.oidc.issuerUri is required when OIDC is enabled" $oidc.issuerUri | quote }}
+            - name: OIDC_REDIRECT_URI
+              value: {{ required "config.oidc.redirectUri is required when OIDC is enabled" $oidc.redirectUri | quote }}
+            {{- with $oidc.oidc_extend_params }}
+            - name: OIDC_EXTEND_PARAMS
+              value: {{ mustToJson . | quote }}
+            {{- end }}
+            - name: OIDC_DISPLAY_NAME
+              value: {{ $oidc.displayName | quote }}
+            {{- end }}
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          {{- if $h2 }}
+          volumeMounts:
+            - name: database
+              mountPath: /app/db
+          {{- end }}
+      {{- if $h2 }}
+      volumes:
+        - name: database
+          persistentVolumeClaim:
+            claimName: {{ include "dati.databaseClaim" . }}
+      {{- end }}
